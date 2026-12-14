@@ -1,0 +1,16 @@
+services:
+  morrow:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      TUTOR_API_BASE: ${TUTOR_API_BASE:-https://api.openai.com/v1}
+      TUTOR_API_KEY: ${TUTOR_API_KEY:-}
+      TUTOR_MODEL: ${TUTOR_MODEL:-gpt-4.1-mini}
+      TUTOR_LOCAL_PROVIDER: ${TUTOR_LOCAL_PROVIDER:-false}
+      TUTOR_INTEGRATION_TOKEN: ${TUTOR_INTEGRATION_TOKEN:-}
+    volumes:
+      - morrow-data:/app/data
+    restart: unless-stopped
+volumes:
+  morrow-data:

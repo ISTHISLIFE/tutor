@@ -1,0 +1,35 @@
+{
+  "name": "morrow-tutor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c green,cyan \"python -m uvicorn server.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir server\" \"vite --host 127.0.0.1\"",
+    "dev:web": "vite --host 127.0.0.1",
+    "build": "tsc -b && vite build",
+    "start": "python -m uvicorn server.main:app --host 127.0.0.1 --port 8000",
+    "test": "python -m pytest server/tests -q"
+  },
+  "dependencies": {
+    "katex": "^0.19.1",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-markdown": "^10.0.0",
+    "rehype-katex": "^7.0.0",
+    "remark-gfm": "^4.0.0",
+    "remark-math": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.4.0",
+    "concurrently": "^9.1.2",
+    "prettier": "^3.10.2",
+    "typescript": "~5.7.2",
+    "vite": "^6.3.0"
+  },
+  "overrides": {
+    "katex": "^0.19.1"
+  }
+}
