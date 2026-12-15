@@ -228,6 +228,11 @@ def test_connected_launch_preserves_context_resumes_and_shares_ratings(client, m
     assert first["url"] == f"/?session={sid}"
     session = client.get(f"/api/sessions/{sid}").json()
     assert session["topic"] == payload["topic"] and session["description"] == payload["description"]
+    assert [m["role"] for m in session["messages"]] == ["user", "assistant"]
+    assert payload["description"] in session["messages"][0]["content"]
+    assert session["sections"][0]["content"] in session["messages"][1]["content"]
+    assert session["questions"][0]["hint_used"] is False
+    assert client.get(f"/api/sessions/{sid}").json()["messages"] == session["messages"]
     assert submitted == [(payload["topic"].strip(), payload["description"])]
     second = client.post("/api/integration/sessions", json=payload, headers=headers).json()
     assert second == first and len(submitted) == 1
@@ -288,6 +293,41 @@ def test_a_slow_session_save_cannot_overwrite_a_new_self_rating(client):
     old["sections"][0]["content"] += "\nA note edited earlier."
     main.save(old)
     assert client.get(path).json() == {"value": "mastered", "revision": 1}
+
+
+def test_older_connected_lessons_start_once_without_overwriting_chat_or_assessment(client):
+    s = create(client)
+    old = main.load(s["id"])
+    old["integration"] = {"task_id": "old-task"}
+    main.save(old)
+    first = client.get(f"/api/sessions/{s['id']}").json()
+    assert len(first["messages"]) == 2
+    assert first["questions"][0]["hint_used"] is False
+    assert client.get(f"/api/sessions/{s['id']}").json()["messages"] == first["messages"]
+    # A genuine conversation is retained, including a concurrent chat update.
+    current = main.load(s["id"])
+    current["messages"] = [{"id": "existing", "role": "user", "content": "Keep this", "timestamp": main.now()}]
+    main.save(current)
+    assert client.get(f"/api/sessions/{s['id']}").json()["messages"] == current["messages"]
+    current["messages"] = []
+    main.save(current)
+    exam = client.post(f"/api/sessions/{s['id']}/assessments").json()
+    assert client.get(f"/api/sessions/{s['id']}").json()["messages"] == []
+    assert main.load(s["id"])["messages"] == []
+    client.delete(f"/api/sessions/{s['id']}/assessments/{exam['active_assessment']['id']}")
+    assert len(client.get(f"/api/sessions/{s['id']}").json()["messages"]) == 2
+
+
+def test_starting_old_connected_chat_preserves_a_concurrent_edit(client):
+    s = create(client)
+    old = main.load(s["id"])
+    old["integration"] = {"task_id": "old-task"}
+    main.save(old)
+    stale = main.load(s["id"])
+    latest = main.load(s["id"])
+    latest["messages"] = [{"id": "concurrent", "role": "user", "content": "A newer message", "timestamp": main.now()}]
+    main.save(latest)
+    assert main.start_connected_conversation(stale)["messages"] == latest["messages"]
 
 
 def test_deletion_removes_saved_session_and_activity(client):

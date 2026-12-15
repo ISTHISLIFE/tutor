@@ -344,6 +344,12 @@ export function Workspace({
                   role="log"
                   aria-label="Conversation"
                 >
+                  {!session.messages.length && (
+                    <p className="muted">
+                      Ask a question about {session.topic}, or use Discuss
+                      beside a question or note to begin.
+                    </p>
+                  )}
                   {session.messages.map((message) => (
                     <div
                       className={`chat-message ${message.role}`}

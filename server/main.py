@@ -75,6 +75,34 @@ def save(session):
     session.update(document, _revision=revision + 1)
 
 
+def opening_messages(session):
+    """Start connected tutoring with the introduction already generated for this task."""
+    request = f"Help me learn this task: {session['topic']}"
+    if session["description"]:
+        request += "\n\n" + session["description"]
+    introduction = session["sections"][0]["content"]
+    response = f"Let's begin **{session['topic']}**.\n\n{introduction}\n\nIn your own words, how would you explain the main idea so far?"
+    timestamp = now()
+    return [{"id": uid(), "role": "user", "content": request, "timestamp": timestamp},
+            {"id": uid(), "role": "assistant", "content": response, "timestamp": timestamp}]
+
+
+def start_connected_conversation(session):
+    # Backfill older connected lessons, without replacing chat or bypassing an exam.
+    for _ in range(2):
+        if not session.get("integration") or session["messages"] or session["active_assessment"]:
+            return session
+        session["messages"] = opening_messages(session)
+        try:
+            save(session)
+            return session
+        except HTTPException as error:
+            if error.status_code != 409:
+                raise
+            session = load(session["id"])
+    return session
+
+
 def create_session(lesson, key=None, sample=False, integration=None, initial_progress="not_learnt"):
     timestamp = now()
     bank = lesson.pop("practice")
@@ -85,6 +113,8 @@ def create_session(lesson, key=None, sample=False, integration=None, initial_pro
     session = dict(**lesson, id=uid(), lesson_key=key, sample=sample, source="sample" if key else "ai", created_at=timestamp,
                    updated_at=timestamp, difficulty="Foundational", questions=[first], question_bank=bank, exam_bank=exam,
                    messages=[], assessments=[], active_assessment=None, studied_seconds=0, integration=integration)
+    if integration:
+        session["messages"] = opening_messages(session)
     with connect() as db:
         # Concurrent launch retries return the same session without orphaning one.
         if integration and integration.get("connection_id"):
@@ -234,7 +264,7 @@ def new_session(body: NewSession):
 
 @app.get("/api/sessions/{sid}")
 def session(sid: str):
-    return public_session(load(sid))
+    return public_session(start_connected_conversation(load(sid)))
 
 
 @app.get("/api/sessions/{sid}/progress")

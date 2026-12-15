@@ -92,6 +92,8 @@ The **Learning progress** selector beside Home and Settings saves a self-rating:
 
 An unchanged task resumes the same session, including notes and practice. A changed task title or description starts a new session while retaining its shared self-rating. Changing a task description never silently replaces existing lesson notes. Old standalone sessions gain a default **Not learnt** rating when first read. No manual database migration is required; new tables are added on startup.
 
+Connected lessons begin the Tutor conversation automatically with the submitted task and its description, followed by the introduction from the prepared lesson and a guiding question. This reuses generated lesson content without a second AI request. Older connected lessons with empty conversations receive the same opening once when opened; existing chat and active assessments are preserved.
+
 The versioned contract and compatibility rules are in [ROADMAP_TUTOR_CONTRACT.md](ROADMAP_TUTOR_CONTRACT.md). The browser API remains single-user: the integration token authenticates server calls, and does not add user accounts or session authorization. Public multi-user deployment requires those features and user-bound browser launch grants.
 
 Set a high-entropy `TUTOR_INTEGRATION_TOKEN` in `.env`. Trusted local server integrations use it as a Bearer token.
