@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { GeneralSettings, Home, Progress, Results, SavedTopics } from "./Pages";
 import { Workspace } from "./Workspace";
 import { Modal, Spinner } from "./ui";
+import { LearningProgress } from "./LearningProgress";
 import {
   api,
   type Page,
@@ -300,6 +301,14 @@ export default function App() {
       <header className="app-nav">
         <button onClick={() => navigate("home")}>Home</button>
         <button onClick={openSettings}>Settings</button>
+        {activeSession && ["workspace", "results"].includes(route.page) && (
+          <LearningProgress
+            key={activeSession.id}
+            sessionId={activeSession.id}
+            initial={activeSession.progress}
+            connected={!!activeSession.integration}
+          />
+        )}
       </header>
       <main
         id="main"

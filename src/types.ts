@@ -1,6 +1,8 @@
 export type Page =
   "home" | "library" | "progress" | "settings" | "workspace" | "results";
 export type Route = { page: Page; id?: string };
+export type LearningLevel = "not_learnt" | "learning" | "competent" | "mastered";
+export type LearningRating = { value: LearningLevel; revision: number };
 export type Question = {
   id: string;
   prompt: string;
@@ -57,6 +59,7 @@ export type SessionSummary = {
   active_assessment: boolean | ActiveAssessment | null;
   objectives: string[];
   assisted: number;
+  progress: LearningRating;
 };
 export type ActiveAssessment = {
   id: string;

@@ -86,6 +86,14 @@ This is a **single-user local MVP**. It does not include accounts, cross-device 
 
 ## Roadmap integration
 
+[Atlas roadmap](https://github.com/ISTHISLIFE/knowledgemap) can now launch a task directly into a prepared tutor lesson. Configure the matching token below on both servers. On Atlas, set `ATLAS_TUTOR_API_URL=http://127.0.0.1:8000` and `ATLAS_TUTOR_URL=http://127.0.0.1:5173` for local development (use port 8000 for both with a production build). Restart both apps after editing `.env`. Configure a provider in Tutor Settings for tasks with custom descriptions.
+
+The **Learning progress** selector beside Home and Settings saves a self-rating: **Not learnt**, **Learning**, **Competent**, or **Mastered**. It is independent of assessment classification and works for standalone topics too. Connected lessons share this rating with their originating roadmap topic. Keep Atlas open for automatic sync; it refreshes on focus and every 15 seconds when visible and idle. Conflicting changes offer a choice in Atlas task details. Tutor refreshes its selector on focus and every 15 seconds.
+
+An unchanged task resumes the same session, including notes and practice. A changed task title or description starts a new session while retaining its shared self-rating. Changing a task description never silently replaces existing lesson notes. Old standalone sessions gain a default **Not learnt** rating when first read. No manual database migration is required; new tables are added on startup.
+
+The versioned contract and compatibility rules are in [ROADMAP_TUTOR_CONTRACT.md](ROADMAP_TUTOR_CONTRACT.md). The browser API remains single-user: the integration token authenticates server calls, and does not add user accounts or session authorization. Public multi-user deployment requires those features and user-bound browser launch grants.
+
 Set a high-entropy `TUTOR_INTEGRATION_TOKEN` in `.env`. Trusted local server integrations use it as a Bearer token.
 
 ```http
@@ -97,11 +105,14 @@ Content-Type: application/json
   "task_id": "task-42",
   "knowledge_node_id": "knowledge-3",
   "topic": "Neural networks",
-  "description": ""
+  "description": "",
+  "contract_version": 1,
+  "connection_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "progress": "not_learnt"
 }
 ```
 
-The response contains `session_id` and a relative `url`. Open that URL in Morrow to begin learning. After assessment completion, poll:
+The response contains `contract_version`, `session_id`, a relative `url`, and `progress: {value, revision}`. `connection_id` is optional for older clients; omit it for a fresh session per request. When supplied, it must contain exactly 64 lowercase hexadecimal characters. Open the returned URL in Morrow to begin learning. After assessment completion, poll:
 
 ```http
 GET /api/integration/sessions/{session_id}/results

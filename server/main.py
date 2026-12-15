@@ -3,6 +3,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 import hmac
+import hashlib
 import json
 import os
 import sqlite3
@@ -15,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 load_dotenv()
-from . import ai, provider
+from . import ai, provider, learning_progress
 from .lessons import LESSONS, find_lesson, get_lesson
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +44,7 @@ def init_db(seed=True):
         db.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0)")
         db.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS activity (session_id TEXT PRIMARY KEY, seconds INTEGER NOT NULL DEFAULT 0)")
+        learning_progress.init(db)
         first_run = not db.execute("SELECT 1 FROM metadata WHERE key='initialised'").fetchone()
         if first_run:
             db.execute("INSERT INTO metadata VALUES ('initialised', 'true')")
@@ -73,7 +75,7 @@ def save(session):
     session.update(document, _revision=revision + 1)
 
 
-def create_session(lesson, key=None, sample=False, integration=None):
+def create_session(lesson, key=None, sample=False, integration=None, initial_progress="not_learnt"):
     timestamp = now()
     bank = lesson.pop("practice")
     exam = lesson.pop("exam")
@@ -84,16 +86,27 @@ def create_session(lesson, key=None, sample=False, integration=None):
                    updated_at=timestamp, difficulty="Foundational", questions=[first], question_bank=bank, exam_bank=exam,
                    messages=[], assessments=[], active_assessment=None, studied_seconds=0, integration=integration)
     with connect() as db:
+        # Concurrent launch retries return the same session without orphaning one.
+        if integration and integration.get("connection_id"):
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT session_id FROM connected_sessions WHERE connection_id=? AND context_hash=?", (integration["connection_id"], integration["context_hash"])).fetchone()
+            if row:
+                return load(row[0])
         db.execute("INSERT INTO sessions (id, data) VALUES (?,?)", (session["id"], json.dumps(session)))
+        if integration and integration.get("connection_id"):
+            db.execute("INSERT INTO connected_sessions VALUES (?,?,?)", (integration["connection_id"], integration["context_hash"], session["id"]))
+        learning_progress.read(db, learning_progress.key(session), initial_progress)
     return session
 
 
 def summary(s):
     answers = [q["answer"] for q in s["questions"] if q.get("answer")]
+    with connect() as db:
+        progress = learning_progress.read(db, learning_progress.key(s))
     return {k: s[k] for k in ("id", "topic", "category", "description", "icon", "color", "source", "sample", "created_at", "updated_at", "difficulty", "studied_seconds")} | {
         "answered": len(answers), "correct": sum(a["correct"] for a in answers),
         "assessments": s["assessments"], "active_assessment": bool(s["active_assessment"]),
-        "objectives": s["objectives"], "assisted": sum(a["assisted"] for a in answers),
+        "objectives": s["objectives"], "assisted": sum(a["assisted"] for a in answers), "progress": progress,
     }
 
 
@@ -134,8 +147,8 @@ app = FastAPI(title="Morrow Tutor", version="0.1.0", lifespan=lifespan)
 
 
 class NewSession(BaseModel):
-    topic: str = Field(min_length=1, max_length=160)
-    description: str = Field(default="", max_length=2500)
+    topic: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=4000)
 
 
 class Answer(BaseModel):
@@ -224,12 +237,27 @@ def session(sid: str):
     return public_session(load(sid))
 
 
+@app.get("/api/sessions/{sid}/progress")
+def session_progress(sid: str):
+    s = load(sid)
+    with connect() as db:
+        return learning_progress.read(db, learning_progress.key(s))
+
+
+@app.patch("/api/sessions/{sid}/progress")
+def rate_session(sid: str, body: learning_progress.ProgressEdit):
+    s = load(sid)
+    with connect() as db:
+        return learning_progress.edit(db, learning_progress.key(s), body)
+
+
 @app.delete("/api/sessions/{sid}", status_code=204)
 def delete_session(sid: str):
     load(sid)
     with connect() as db:
         db.execute("DELETE FROM sessions WHERE id=?", (sid,))
         db.execute("DELETE FROM activity WHERE session_id=?", (sid,))
+        db.execute("DELETE FROM connected_sessions WHERE session_id=?", (sid,))
 
 
 @app.post("/api/sessions/{sid}/heartbeat")
@@ -406,6 +434,9 @@ def export(sid: str):
 class ConnectedSession(NewSession):
     task_id: str = Field(min_length=1, max_length=200)
     knowledge_node_id: str | None = Field(default=None, max_length=200)
+    contract_version: int = Field(default=1, ge=1, le=1)
+    connection_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    progress: learning_progress.Level = "not_learnt"
 
 
 def require_integration(authorization):
@@ -417,11 +448,52 @@ def require_integration(authorization):
 @app.post("/api/integration/sessions", status_code=201)
 def connected_session(body: ConnectedSession, authorization: str | None = Header(default=None)):
     require_integration(authorization)
-    data = new_session(NewSession(topic=body.topic, description=body.description))
-    s = load(data["id"])
-    s["integration"] = {"task_id": body.task_id, "knowledge_node_id": body.knowledge_node_id}
-    save(s)
-    return {"session_id": s["id"], "url": f"/?session={s['id']}"}
+    context_hash = hashlib.sha256(json.dumps([body.topic, body.description], ensure_ascii=False).encode()).hexdigest()
+    integration = {"task_id": body.task_id, "knowledge_node_id": body.knowledge_node_id}
+    if body.connection_id:
+        integration.update(connection_id=body.connection_id, context_hash=context_hash)
+        with connect() as db:
+            row = db.execute("SELECT session_id FROM connected_sessions WHERE connection_id=? AND context_hash=?", (body.connection_id, context_hash)).fetchone()
+        if row:
+            s = load(row[0])
+            return connected_response(s)
+    topic = body.topic.strip()
+    if not topic:
+        raise HTTPException(422, "Enter a topic to get started.")
+    if body.description.strip() and not ai.configured():
+        raise HTTPException(503, "Custom learning goals need an AI provider. Connect a provider in Tutor Settings, then retry from the roadmap.")
+    key = find_lesson(topic)
+    lesson = ai.generate_lesson(topic, body.description) if ai.configured() else get_lesson(key) if key else None
+    if lesson is None:
+        raise HTTPException(503, "This task needs an AI provider. Connect one in Tutor Settings, then retry from the roadmap.")
+    # Keep the submitted task context verbatim, even if AI suggests a different title.
+    lesson.update(topic=body.topic, description=body.description)
+    s = create_session(lesson, None if ai.configured() else key, integration=integration, initial_progress=body.progress)
+    return connected_response(s)
+
+
+def connected_response(s):
+    with connect() as db:
+        progress = learning_progress.read(db, learning_progress.key(s))
+    return {"contract_version": 1, "session_id": s["id"], "url": f"/?session={s['id']}", "progress": progress}
+
+
+@app.get("/api/integration/progress/{connection_id}")
+def connected_progress(connection_id: str, authorization: str | None = Header(default=None)):
+    require_integration(authorization)
+    with connect() as db:
+        if not db.execute("SELECT 1 FROM learning_progress WHERE id=?", (connection_id,)).fetchone():
+            raise HTTPException(404, "No connected progress exists yet. Open this task in the tutor first.")
+        return {"contract_version": 1, "progress": learning_progress.read(db, connection_id)}
+
+
+@app.put("/api/integration/progress/{connection_id}")
+def update_connected_progress(connection_id: str, body: learning_progress.ProgressEdit, authorization: str | None = Header(default=None)):
+    require_integration(authorization)
+    with connect() as db:
+        if not db.execute("SELECT 1 FROM learning_progress WHERE id=?", (connection_id,)).fetchone():
+            raise HTTPException(404, "No connected progress exists yet. Open this task in the tutor first.")
+        return {"contract_version": 1, "progress": learning_progress.edit(db, connection_id, body)}
 
 
 @app.get("/api/integration/sessions/{sid}/results")
@@ -430,7 +502,7 @@ def integration_results(sid: str, authorization: str | None = Header(default=Non
     s = load(sid)
     if not s.get("integration"):
         raise HTTPException(404, "No roadmap association for this session.")
-    return {"session_id": sid, **s["integration"], "assessments": s["assessments"]}
+    return {"session_id": sid, **s["integration"], "assessments": s["assessments"], "progress": connected_response(s)["progress"], "contract_version": 1}
 
 
 if (ROOT / "dist").exists():

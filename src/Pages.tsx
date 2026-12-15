@@ -43,7 +43,7 @@ export function Home({
           value={topic}
           onChange={(event) => setTopic(event.target.value)}
           autoFocus
-          maxLength={160}
+          maxLength={200}
           required
           disabled={busy}
         />
@@ -59,7 +59,7 @@ export function Home({
             rows={3}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
-            maxLength={2500}
+            maxLength={4000}
             disabled={busy}
           />
         </details>

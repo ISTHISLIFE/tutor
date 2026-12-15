@@ -1387,3 +1387,33 @@ p {
     animation: none !important;
   }
 }
+/* Self-ratings stay visible beside the workspace navigation. */
+.learning-progress {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.learning-progress label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.learning-progress small {
+  color: var(--muted, #999);
+  font-size: 12px;
+}
+.learning-progress .form-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .app-nav {
+    flex-wrap: wrap;
+  }
+  .learning-progress {
+    width: 100%;
+  }
+}

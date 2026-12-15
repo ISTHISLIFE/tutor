@@ -192,6 +192,104 @@ def test_roadmap_integration_is_authenticated_and_exports_evidence(client, monke
     assert result["assessments"] == []
 
 
+@pytest.mark.parametrize("value", ["not_learnt", "learning", "competent", "mastered"])
+def test_self_ratings_persist_independently_of_assessments(client, value):
+    s = create(client)
+    path = f"/api/sessions/{s['id']}/progress"
+    assert client.get(path).json() == {"value": "not_learnt", "revision": 0}
+    rated = client.patch(path, json={"value": value, "expected_revision": 0})
+    assert rated.status_code == 200
+    assert rated.json() == {"value": value, "revision": 1}
+    reloaded = client.get(f"/api/sessions/{s['id']}").json()
+    assert reloaded["progress"] == rated.json()
+    assert reloaded["assessments"] == []
+    assert client.get("/api/sessions").json()[0]["progress"] == rated.json()
+    assert client.patch(path, json={"value": "learning", "expected_revision": 0}).status_code == 409
+    assert client.patch(path, json={"value": "unknown", "expected_revision": 1}).status_code == 422
+
+
+def test_connected_launch_preserves_context_resumes_and_shares_ratings(client, monkeypatch):
+    monkeypatch.setenv("TUTOR_INTEGRATION_TOKEN", "test-secret")
+    monkeypatch.setattr(ai, "configured", lambda: True)
+    submitted = []
+    def generate(topic, description):
+        submitted.append((topic, description))
+        return get_lesson(next(iter(LESSONS)))
+    monkeypatch.setattr(ai, "generate_lesson", generate)
+    headers = {"Authorization": "Bearer test-secret"}
+    payload = {"contract_version": 1, "connection_id": "a" * 64, "topic": "A task 🧭 " + "x" * 190,
+               "description": "Detailed context\n" + "x" * 3983, "task_id": "node-42", "knowledge_node_id": "topic-42", "progress": "competent"}
+    first = client.post("/api/integration/sessions", json=payload, headers=headers)
+    assert first.status_code == 201, first.text
+    first = first.json()
+    sid = first["session_id"]
+    assert first["contract_version"] == 1
+    assert first["progress"] == {"value": "competent", "revision": 0}
+    assert first["url"] == f"/?session={sid}"
+    session = client.get(f"/api/sessions/{sid}").json()
+    assert session["topic"] == payload["topic"] and session["description"] == payload["description"]
+    assert submitted == [(payload["topic"].strip(), payload["description"])]
+    second = client.post("/api/integration/sessions", json=payload, headers=headers).json()
+    assert second == first and len(submitted) == 1
+    path = "/api/integration/progress/" + payload["connection_id"]
+    assert client.get(path).status_code == 401
+    assert client.put(path, json={"value": "learning", "expected_revision": 0}).status_code == 401
+    assert client.get(path, headers=headers).json()["progress"] == first["progress"]
+    assert client.patch(f"/api/sessions/{sid}/progress", json={"value": "mastered", "expected_revision": 0}).status_code == 200
+    assert client.get(path, headers=headers).json()["progress"] == {"value": "mastered", "revision": 1}
+    stale = client.put(path, json={"value": "learning", "expected_revision": 0}, headers=headers)
+    assert stale.status_code == 409
+    pushed = client.put(path, json={"value": "learning", "expected_revision": 1}, headers=headers).json()["progress"]
+    assert pushed == {"value": "learning", "revision": 2}
+    # Updated task context starts a fresh lesson but keeps the shared self-rating.
+    third = client.post("/api/integration/sessions", json={**payload, "description": "New scope"}, headers=headers).json()
+    assert third["session_id"] != sid and third["progress"] == pushed
+    assert client.get(f"/api/sessions/{sid}/progress").json() == pushed
+    # Another account/workspace has an independent connection identity.
+    other = client.post("/api/integration/sessions", json={**payload, "connection_id": "b" * 64}, headers=headers).json()
+    assert other["progress"] == first["progress"]
+    evidence = client.get(f"/api/integration/sessions/{sid}/results", headers=headers).json()
+    assert evidence["progress"] == pushed and evidence["assessments"] == []
+    # Deleting/recreating a lesson retains the connection's progress.
+    assert client.delete(f"/api/sessions/{sid}").status_code == 204
+    recreated = client.post("/api/integration/sessions", json=payload, headers=headers).json()
+    assert recreated["session_id"] != sid and recreated["progress"] == pushed
+
+
+def test_connected_failures_do_not_create_partial_sessions(client, monkeypatch):
+    monkeypatch.setenv("TUTOR_INTEGRATION_TOKEN", "test-secret")
+    headers = {"Authorization": "Bearer test-secret"}
+    payload = {"topic": "Python", "description": "Custom task", "task_id": "t", "connection_id": "c" * 64}
+    assert client.post("/api/integration/sessions", json=payload, headers=headers).status_code == 503
+    assert client.post("/api/integration/sessions", json={**payload, "contract_version": 2}, headers=headers).status_code == 422
+    assert client.post("/api/integration/sessions", json={**payload, "description": "x" * 4001}, headers=headers).status_code == 422
+    assert client.get("/api/sessions").json() == []
+    assert client.get("/api/integration/progress/" + "c" * 64, headers=headers).status_code == 404
+
+
+def test_concurrent_launches_are_idempotent(client, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    monkeypatch.setenv("TUTOR_INTEGRATION_TOKEN", "test-secret")
+    headers = {"Authorization": "Bearer test-secret"}
+    payload = {"topic": "Python", "task_id": "t", "connection_id": "d" * 64, "progress": "competent"}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        responses = list(pool.map(lambda _: client.post("/api/integration/sessions", json=payload, headers=headers), range(4)))
+    assert all(r.status_code == 201 for r in responses)
+    assert len({r.json()["session_id"] for r in responses}) == 1
+    assert all(r.json()["progress"] == {"value": "competent", "revision": 0} for r in responses)
+    assert len(client.get("/api/sessions").json()) == 1
+
+
+def test_a_slow_session_save_cannot_overwrite_a_new_self_rating(client):
+    s = create(client)
+    old = main.load(s["id"])
+    path = f"/api/sessions/{s['id']}/progress"
+    assert client.patch(path, json={"value": "mastered", "expected_revision": 0}).status_code == 200
+    old["sections"][0]["content"] += "\nA note edited earlier."
+    main.save(old)
+    assert client.get(path).json() == {"value": "mastered", "revision": 1}
+
+
 def test_deletion_removes_saved_session_and_activity(client):
     s = create(client)
     base = f"/api/sessions/{s['id']}"
