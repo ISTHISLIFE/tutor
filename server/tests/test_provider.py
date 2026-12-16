@@ -248,3 +248,56 @@ def test_discovery_timeout(client, monkeypatch):
     result = client.post("/api/provider/models", json=settings())
     assert result.status_code == 504
     assert "test-key-only" not in result.text
+
+
+@pytest.mark.parametrize("method,route,body", [
+    ("get", "/api/integration/provider", None),
+    ("put", "/api/integration/provider", settings()),
+    ("post", "/api/integration/provider/test", settings()),
+    ("post", "/api/integration/completion", {"input": "hello", "instructions": "teach"}),
+])
+def test_shared_provider_requires_server_token(client, monkeypatch, method, route, body):
+    monkeypatch.setenv("TUTOR_INTEGRATION_TOKEN", "bridge-test")
+    response = client.request(method, route, **({"json": body} if body else {}))
+    assert response.status_code == 401
+
+
+def test_shared_settings_and_completions_use_one_persistent_key(client, monkeypatch):
+    monkeypatch.setenv("TUTOR_INTEGRATION_TOKEN", "bridge-test")
+    headers = {"Authorization": "Bearer bridge-test"}
+    saved = client.put("/api/integration/provider", headers=headers, json=settings(protocol="responses"))
+    assert saved.status_code == 200
+    assert "test-key-only" not in saved.text
+    assert saved.json() == client.get("/api/provider").json()
+    client.put("/api/provider", json=settings(api_key="", model="from-tutor", protocol="responses"))
+    assert client.get("/api/integration/provider", headers=headers).json()["model"] == "from-tutor"
+    def post(url, *, headers, json, timeout):
+        assert url.endswith("/responses")
+        assert headers["Authorization"] == "Bearer test-key-only"
+        assert json["model"] == "from-tutor"
+        assert json["input"][-1]["content"] == "Explain algebra"
+        assert json["store"] is False
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"status": "completed", "output": [{"content": [{"type": "output_text", "text": "Start with variables."}]}]})
+    monkeypatch.setattr(ai.httpx, "post", post)
+    result = client.post("/api/integration/completion", headers=headers, json={"input": "Explain algebra", "instructions": "Teach"})
+    assert result.json() == {"answer": "Start with variables."}
+    assert provider.get_config().api_key == "test-key-only"
+
+
+def test_responses_connection_test_is_json_and_does_not_save(client, monkeypatch):
+    def post(url, *, headers, json, timeout):
+        assert url.endswith("/responses")
+        assert json["text"] == {"format": {"type": "json_object"}}
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"status": "completed", "output": [{"content": [{"type": "output_text", "text": '{"ready":true}'}]}]})
+    monkeypatch.setattr(ai.httpx, "post", post)
+    result = client.post("/api/provider/test", json=settings(protocol="responses"))
+    assert result.status_code == 200
+    assert not provider.path().exists()
+
+
+@pytest.mark.parametrize("payload", [{"status": "incomplete"}, {"status": "completed", "output": None}, {"status": "completed", "output": [{"content": [{"type": "output_text", "text": 123}]}]}])
+def test_responses_malformed_output_returns_safe_error(client, monkeypatch, payload):
+    monkeypatch.setattr(ai.httpx, "post", lambda url, **kwargs: httpx.Response(200, request=httpx.Request("POST", url), json=payload))
+    response = client.post("/api/provider/test", json=settings(protocol="responses"))
+    assert response.status_code == 502
+    assert "test-key-only" not in response.text

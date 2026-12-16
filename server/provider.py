@@ -20,6 +20,7 @@ DEFAULT_MODEL = "gpt-4.1-mini"
 
 class ProviderConnection(BaseModel):
     provider: Literal["openai", "openrouter", "ollama", "custom"] = "openai"
+    protocol: Literal["chat", "responses"] = "chat"
     api_base: str = Field(min_length=1, max_length=1000)
     api_key: SecretStr | None = None  # Omitted or blank means retain the saved key.
     local_provider: bool = False
@@ -40,6 +41,7 @@ class Config:
     local_provider: bool = False
     enabled: bool = True
     source: str = "saved"
+    protocol: str = "chat"
 
 
 def path():
@@ -105,7 +107,7 @@ def get_config():
         if path().exists():
             try:
                 saved = json.loads(path().read_text(encoding="utf-8"))
-                return Config(provider=saved["provider"], api_base=saved["api_base"], model=saved["model"], api_key=_decode(saved["api_key"]), local_provider=saved["local_provider"], enabled=saved["enabled"])
+                return Config(provider=saved["provider"], api_base=saved["api_base"], model=saved["model"], api_key=_decode(saved["api_key"]), local_provider=saved["local_provider"], enabled=saved["enabled"], protocol=saved.get("protocol", "chat"))
             except (OSError, ValueError, KeyError, TypeError):
                 raise HTTPException(503, "Could not read saved provider settings. Check data/provider.json and the server account.")
     api_base = os.getenv("TUTOR_API_BASE", DEFAULT_BASE).strip().rstrip("/")
@@ -118,13 +120,14 @@ def is_configured(config):
 
 def public(config=None):
     config = config or get_config()
-    return {"provider": config.provider, "api_base": config.api_base, "model": config.model, "has_api_key": bool(config.api_key), "local_provider": config.local_provider, "enabled": config.enabled, "configured": is_configured(config), "source": config.source}
+    return {"provider": config.provider, "protocol": config.protocol, "api_base": config.api_base, "model": config.model, "has_api_key": bool(config.api_key), "local_provider": config.local_provider, "enabled": config.enabled, "configured": is_configured(config), "source": config.source}
 
 
 def resolve(settings, require_model=True):
     api_base = settings.api_base.strip().rstrip("/")
-    if api_base.endswith("/chat/completions"):
-        api_base = api_base.removesuffix("/chat/completions")
+    for suffix in ("/chat/completions", "/responses"):
+        if api_base.endswith(suffix):
+            api_base = api_base.removesuffix(suffix)
     try:
         parsed = urlsplit(api_base)
         if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or any(char.isspace() for char in api_base):
@@ -142,7 +145,7 @@ def resolve(settings, require_model=True):
         raise HTTPException(422, "Enter a valid API key.")
     if (settings.enabled or not require_model) and not settings.local_provider and not key:
         raise HTTPException(422, "Enter an API key for this endpoint, or enable the no-key option for a local provider.")
-    return Config(provider=settings.provider, api_base=api_base, model=model, api_key=key, local_provider=settings.local_provider, enabled=settings.enabled)
+    return Config(provider=settings.provider, api_base=api_base, model=model, api_key=key, local_provider=settings.local_provider, enabled=settings.enabled, protocol=settings.protocol)
 
 
 def list_models(config):
@@ -187,7 +190,7 @@ def save(settings):
         temporary = None
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            document = {"provider": config.provider, "api_base": config.api_base, "model": config.model, "local_provider": config.local_provider, "enabled": config.enabled, "api_key": _encode(config.api_key)}
+            document = {"provider": config.provider, "protocol": config.protocol, "api_base": config.api_base, "model": config.model, "local_provider": config.local_provider, "enabled": config.enabled, "api_key": _encode(config.api_key)}
             descriptor, temporary = tempfile.mkstemp(prefix="provider-", suffix=".tmp", dir=target.parent)
             with os.fdopen(descriptor, "w", encoding="utf-8") as output:
                 json.dump(document, output)

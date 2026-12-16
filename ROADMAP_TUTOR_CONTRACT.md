@@ -89,3 +89,15 @@ npm run test:integration -- C:/path/to/tutor
 ```
 
 This uses disposable JSON/SQLite files, random tokens and loopback ports, with sample lessons and no real model calls. It verifies launch/resume, both rating directions, conflicts, process restart persistence, changed task context, and provider errors. Run it against the two revisions intended for deployment. Back up existing workspace and tutor data before upgrading.
+
+
+## Shared provider settings (additive v1 extension)
+
+All routes require the same server-only Bearer integration token:
+
+- `GET /api/integration/provider`: credential-free provider metadata.
+- `PUT /api/integration/provider`: persist Tutor ProviderSettings, including `protocol` (`chat` or `responses`). An omitted/blank `api_key` retains the key only for the same endpoint; `clear_api_key` explicitly removes it.
+- `POST /api/integration/provider/test`: check draft settings without saving them.
+- `POST /api/integration/completion`: `{input, instructions}` returns `{answer}` using the saved provider; no credentials are returned.
+
+Connected local roadmaps use these operations by default. Tutor owns the active shared credential store; edits from either app apply immediately and persist across session and process restarts. `ATLAS_SHARED_AI=false` keeps the standalone roadmap provider. Older tutor versions without these endpoints must be upgraded alongside the roadmap or use that opt-out. These endpoints retain the local single-user access boundary described above.

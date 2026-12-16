@@ -57,16 +57,26 @@ def completion(messages, json_mode=False, provider_config=None):
     if not provider.is_configured(config):
         raise HTTPException(503, "Configure an AI provider in Settings to create lessons on any topic.")
     payload = {"model": config.model, "messages": messages}
-    if json_mode:
+    if config.protocol == "responses":
+        payload = {"model": config.model, "input": messages, "store": False}
+        if json_mode:
+            payload["text"] = {"format": {"type": "json_object"}}
+    elif json_mode:
         payload["response_format"] = {"type": "json_object"}
     try:
         response = httpx.post(
-            config.api_base + "/chat/completions",
+            config.api_base + ("/responses" if config.protocol == "responses" else "/chat/completions"),
             headers={"Authorization": f"Bearer {config.api_key or 'local'}", "Content-Type": "application/json"},
             json=payload, timeout=120,
         )
         response.raise_for_status()
-        result = response.json()["choices"][0]["message"]["content"]
+        data = response.json()
+        if config.protocol == "responses":
+            if data.get("status") != "completed":
+                raise ValueError("Incomplete response")
+            result = "\n".join(item["text"] for output in data.get("output", []) for item in output.get("content", []) if item.get("type") == "output_text")
+        else:
+            result = data["choices"][0]["message"]["content"]
         if not isinstance(result, str) or not result.strip():
             raise ValueError("Empty model response")
         return json.loads(result) if json_mode else result
@@ -80,7 +90,7 @@ def completion(messages, json_mode=False, provider_config=None):
         if error.response.status_code == 404:
             raise HTTPException(502, "The provider endpoint or model was not found. Check the base URL and model name.")
         raise HTTPException(502, "The AI provider could not complete this request. Check its URL, model, and JSON-mode support.")
-    except (httpx.HTTPError, ValueError, KeyError, IndexError):
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         raise HTTPException(502, "The AI provider could not complete this request. Check its URL, model, credentials, and JSON-mode support.")
 
 

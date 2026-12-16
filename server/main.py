@@ -475,6 +475,35 @@ def require_integration(authorization):
         raise HTTPException(401, "A valid integration token is required.")
 
 
+class SharedCompletion(BaseModel):
+    input: str = Field(min_length=1, max_length=200000)
+    instructions: str = Field(min_length=1, max_length=30000)
+
+
+@app.get("/api/integration/provider")
+def shared_provider(authorization: str | None = Header(default=None)):
+    require_integration(authorization)
+    return provider.public()
+
+
+@app.put("/api/integration/provider")
+def save_shared_provider(body: provider.ProviderSettings, authorization: str | None = Header(default=None)):
+    require_integration(authorization)
+    return provider.save(body)
+
+
+@app.post("/api/integration/provider/test")
+def test_shared_provider(body: provider.ProviderSettings, authorization: str | None = Header(default=None)):
+    require_integration(authorization)
+    return test_provider_connection(body)
+
+
+@app.post("/api/integration/completion")
+def shared_completion(body: SharedCompletion, authorization: str | None = Header(default=None)):
+    require_integration(authorization)
+    return {"answer": ai.completion([{"role": "system", "content": body.instructions}, {"role": "user", "content": body.input}])}
+
+
 @app.post("/api/integration/sessions", status_code=201)
 def connected_session(body: ConnectedSession, authorization: str | None = Header(default=None)):
     require_integration(authorization)

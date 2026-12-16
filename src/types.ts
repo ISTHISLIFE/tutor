@@ -84,6 +84,7 @@ export type Status = {
   version: string;
 };
 export type ProviderConfig = {
+  protocol: "chat" | "responses";
   provider: "openai" | "openrouter" | "ollama" | "custom";
   api_base: string;
   model: string;

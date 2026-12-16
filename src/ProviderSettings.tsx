@@ -43,6 +43,7 @@ export function ProviderSettings({
     useState<ProviderConfig["provider"]>("openai");
   const [base, setBase] = useState(presets.openai.api_base);
   const [model, setModel] = useState(presets.openai.model);
+  const [protocol, setProtocol] = useState<"chat" | "responses">("chat");
   const [key, setKey] = useState("");
   const [local, setLocal] = useState(false);
   const [enabled, setEnabled] = useState(true);
@@ -70,6 +71,7 @@ export function ProviderSettings({
   function apply(config: ProviderConfig) {
     setSaved(config);
     setProvider(config.provider);
+    setProtocol(config.protocol || "chat");
     setBase(config.api_base);
     setModel(config.model);
     setLocal(config.local_provider);
@@ -156,6 +158,7 @@ export function ProviderSettings({
   function chooseProvider(value: ProviderConfig["provider"]) {
     const preset = presets[value];
     setProvider(value);
+    setProtocol("chat");
     setBase(preset.api_base);
     setModel(preset.model);
     setLocal(preset.local);
@@ -170,6 +173,7 @@ export function ProviderSettings({
       provider,
       api_base: base.trim(),
       model: model.trim(),
+      protocol,
       api_key: key.trim() || undefined,
       local_provider: local,
       enabled,
@@ -260,6 +264,16 @@ export function ProviderSettings({
               maxLength={1000}
               required
             />
+          </label>
+          <label className="provider-field">
+            <span>API format</span>
+            <select value={protocol} onChange={(event) => {
+              setProtocol(event.target.value as "chat" | "responses");
+              edited();
+            }}>
+              <option value="chat">Chat Completions</option>
+              <option value="responses">Responses</option>
+            </select>
           </label>
           <div className="provider-field">
             <label htmlFor="provider-api-key">API key</label>
@@ -400,7 +414,7 @@ export function ProviderSettings({
             )}
           </div>
           <p className="provider-note">
-            Key stored on this server. Leave blank to keep an existing key.
+            Shared with connected roadmap apps and saved across sign-out and server restarts. Leave blank to keep an existing key.
           </p>
           <div className="setting-actions">
             <button

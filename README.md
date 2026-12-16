@@ -31,7 +31,7 @@ Open **Settings → General → AI provider**. Select OpenAI, OpenRouter, Ollama
 
 **Refresh** reloads the catalog. **Enter ID** supports providers that do not offer model discovery. Changing the URL or credentials cancels outdated catalog requests so models from a previous provider cannot replace the new list. Discovery does not save credentials or change the selected model. A provider's model list may include models without the chat or JSON capabilities required by lessons; use Test connection to verify the selected model.
 
-Testing checks the current form without saving it, including whether the selected model can return JSON. Saving stores the configuration on the server at `data/provider.json`. A blank key retains an existing credential for the same base URL. Changing the endpoint requires a new key; the app never reuses a saved key at a different endpoint. **Remove saved key**, followed by **Save**, removes the credential and disables AI. Turning off **Enable AI** retains the configuration while returning to sample lessons.
+Testing checks the current form without saving it, including whether the selected model can return JSON. Saving stores the configuration on the server at `data/provider.json` (or `TUTOR_PROVIDER_CONFIG_PATH`). Connected roadmap apps share this provider automatically: save once in either app to update both, including the API format. Settings survive sign-out and server restarts. A blank key retains an existing credential for the same base URL. Changing the endpoint requires a new key; the app never reuses a saved key at a different endpoint. **Remove saved key**, followed by **Save**, removes the credential and disables AI. Turning off **Enable AI** retains the configuration while returning to sample lessons.
 
 The server never returns the saved key to the browser. Windows protects saved keys with the current server account's DPAPI credentials. Other platforms store the key in a file restricted to its owner (mode 0600). Keep this local app and its data directory private. Windows-encrypted settings must be read under the same Windows account.
 
@@ -49,7 +49,7 @@ TUTOR_API_KEY=your-api-key
 TUTOR_MODEL=gpt-4.1-mini
 ```
 
-The adapter uses the [Chat Completions API](https://developers.openai.com/api/reference/resources/chat), including JSON mode for structured lessons and practice questions. Use any compatible model that supports these features. Provider presets follow the [OpenRouter API](https://openrouter.ai/docs/api-reference/overview) and [Ollama OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility) documentation. Saving configuration alone does not verify connectivity; use Test connection to check the form.
+Choose Chat Completions or Responses in **API format**. The adapter defaults to the [Chat Completions API](https://developers.openai.com/api/reference/resources/chat), including JSON mode for structured lessons and practice questions. Use any compatible model that supports these features. Provider presets follow the [OpenRouter API](https://openrouter.ai/docs/api-reference/overview) and [Ollama OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility) documentation. Saving configuration alone does not verify connectivity; use Test connection to check the form.
 
 For a compatible local model, set its `/v1` endpoint, installed model name, and `TUTOR_LOCAL_PROVIDER=true`. If using Docker to reach a host-local provider, use `host.docker.internal` instead of `127.0.0.1`.
 
