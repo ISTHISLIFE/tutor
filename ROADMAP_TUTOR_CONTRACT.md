@@ -52,7 +52,7 @@ The roadmap builds the browser URL from its configured `ATLAS_TUTOR_URL` and the
 | `competent` | Competent | `confident` (legacy name retained for backups) |
 | `mastered` | Mastered | `mastered` |
 
-Self-ratings are independent of task completion, review dates, and assessment classifications. Existing completed tasks and grades retain their meaning. Rating a task Mastered does not automatically mark it complete or unlock prerequisites.
+Roadmap learning ratings are the task progress control. A newly chosen Competent or Mastered rating marks the task complete for subject totals and prerequisite unlocking; Not learnt or Learning makes it unfinished. Existing saved completion flags remain readable until a rating is changed. Review dates and tutor assessment classifications remain separate.
 
 `GET /api/integration/progress/{connection_id}` returns:
 
