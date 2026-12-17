@@ -104,14 +104,14 @@ def _provider_name(api_base):
 
 def get_config():
     with LOCK:
-        if path().exists():
+        if not os.getenv("VERCEL") and path().exists():
             try:
                 saved = json.loads(path().read_text(encoding="utf-8"))
                 return Config(provider=saved["provider"], api_base=saved["api_base"], model=saved["model"], api_key=_decode(saved["api_key"]), local_provider=saved["local_provider"], enabled=saved["enabled"], protocol=saved.get("protocol", "chat"))
             except (OSError, ValueError, KeyError, TypeError):
                 raise HTTPException(503, "Could not read saved provider settings. Check data/provider.json and the server account.")
     api_base = os.getenv("TUTOR_API_BASE", DEFAULT_BASE).strip().rstrip("/")
-    return Config(provider=_provider_name(api_base), api_base=api_base, model=os.getenv("TUTOR_MODEL", DEFAULT_MODEL), api_key=os.getenv("TUTOR_API_KEY", "").strip(), local_provider=os.getenv("TUTOR_LOCAL_PROVIDER", "").lower() == "true", source="environment" if any(os.getenv(name) for name in ("TUTOR_API_BASE", "TUTOR_MODEL", "TUTOR_API_KEY", "TUTOR_LOCAL_PROVIDER")) else "default")
+    return Config(provider=_provider_name(api_base), api_base=api_base, model=os.getenv("TUTOR_MODEL", DEFAULT_MODEL), api_key=os.getenv("TUTOR_API_KEY", "").strip(), local_provider=os.getenv("TUTOR_LOCAL_PROVIDER", "").lower() == "true", protocol=os.getenv("TUTOR_API_PROTOCOL", "chat"), source="environment" if any(os.getenv(name) for name in ("TUTOR_API_BASE", "TUTOR_MODEL", "TUTOR_API_KEY", "TUTOR_LOCAL_PROVIDER")) else "default")
 
 
 def is_configured(config):
@@ -120,7 +120,7 @@ def is_configured(config):
 
 def public(config=None):
     config = config or get_config()
-    return {"provider": config.provider, "protocol": config.protocol, "api_base": config.api_base, "model": config.model, "has_api_key": bool(config.api_key), "local_provider": config.local_provider, "enabled": config.enabled, "configured": is_configured(config), "source": config.source}
+    return {"provider": config.provider, "protocol": config.protocol, "api_base": config.api_base, "model": config.model, "has_api_key": bool(config.api_key), "local_provider": config.local_provider, "enabled": config.enabled, "configured": is_configured(config), "source": config.source, "read_only": bool(os.getenv("VERCEL"))}
 
 
 def resolve(settings, require_model=True):
@@ -184,6 +184,8 @@ def list_models(config):
 
 
 def save(settings):
+    if os.getenv("VERCEL"):
+        raise HTTPException(403, "AI settings are managed in Vercel Environment Variables. Redeploy after changing them.")
     with LOCK:
         config = resolve(settings)
         target = path()

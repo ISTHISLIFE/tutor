@@ -8,7 +8,7 @@ Every `/api/integration/*` request requires `Authorization: Bearer <TUTOR_INTEGR
 
 The roadmap computes a SHA-256 `connection_id` from contract namespace, deployment/account scope, workspace ID, and shared knowledge-topic ID. Task placement IDs, titles and descriptions do not define shared progress. Explicitly linked placements therefore share a rating; unrelated tasks with matching titles do not. Moving or renaming a task keeps its progress identity. Changing deployment origin, account, workspace ID, or knowledge-topic identity creates a separate connection. Migrating hosts while preserving connections requires an explicit identity migration.
 
-The current tutor browser API is single-user and does not authenticate session reads or writes. Opaque IDs and this server token do not replace per-user browser authorization. Use locally or within a private access boundary until tutor accounts, ownership checks, and user-bound browser launch grants are implemented.
+The local tutor browser API is single-user. Its Vercel deployment requires a shared private-pilot login, which protects browser reads and writes but does not isolate data between pilot users. Opaque session IDs and the server bridge token do not replace per-user ownership checks. Keep the pilot private until tutor accounts, ownership checks, and user-bound browser launch grants are implemented. The bridge token authorizes integration routes only; browser routes require the pilot login. Hosted frame ancestors must explicitly include the roadmap HTTPS origin.
 
 ## Launch or resume
 

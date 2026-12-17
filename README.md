@@ -82,7 +82,7 @@ Study time accrues every 30 seconds while a workspace tab is visible. It is an a
 
 Each assessment contains four multiple-choice questions, one per dimension. Its confidence is explicitly **Limited**: this does not establish verified competency, open-ended reasoning, practical coding ability, or durable retention. Scores reflect the questions actually answered. AI-generated educational content may contain errors; review important material independently.
 
-This is a **single-user local MVP**. It does not include accounts, cross-device sync, multi-user authorization, or production hardening. Bind to localhost. When a cloud provider is enabled, session context is sent to that provider. Keep credentials and the database out of source control.
+This is a **single-user MVP**. A separate Vercel private-pilot deployment uses hosted Postgres and a shared pilot login; see [DEPLOYMENT.md](DEPLOYMENT.md). Local mode remains available. It does not include accounts, cross-device sync, multi-user authorization, or production hardening. Bind to localhost. When a cloud provider is enabled, session context is sent to that provider. Keep credentials and the database out of source control.
 
 ## Roadmap integration
 
@@ -148,3 +148,5 @@ Open **http://127.0.0.1:8000**. A named volume persists sessions. Docker packagi
 The core learning loop is implemented. The larger product roadmap also calls for token streaming, short-answer and coding rubrics, source-grounded generation, richer misconception tracking, stronger assessment coverage and reliability, note regeneration, cross-device accounts, PostgreSQL/pgvector migration, and reliable per-user webhooks. Those are not implied by the current MVP.
 
 Implementation references: [FastAPI](https://fastapi.tiangolo.com/tutorial/), [Vite](https://vite.dev/guide/), and the [Chat Completions reference](https://developers.openai.com/api/reference/resources/chat).
+
+For a separate Vercel launch, follow [DEPLOYMENT.md](DEPLOYMENT.md). The hosted pilot uses durable Postgres and environment-managed API credentials; it never stores progress in an ephemeral SQLite file.

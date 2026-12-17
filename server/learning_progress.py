@@ -22,7 +22,7 @@ def key(session):
 
 
 def read(db, identity, initial="not_learnt"):
-    db.execute("INSERT OR IGNORE INTO learning_progress (id,value) VALUES (?,?)", (identity, initial))
+    db.execute("INSERT INTO learning_progress (id,value) VALUES (?,?) ON CONFLICT(id) DO NOTHING", (identity, initial))
     row = db.execute("SELECT value,revision FROM learning_progress WHERE id=?", (identity,)).fetchone()
     return {"value": row[0], "revision": row[1]}
 

@@ -104,7 +104,7 @@ export function ProviderSettings({
     setModelsError("");
     setModelsLoaded(false);
     setModelsLoading(false);
-    if (loading || loadFailed || !canLoadModels) return;
+    if (loading || loadFailed || saved?.read_only || !canLoadModels) return;
     let live = true;
     const controller = new AbortController();
     // Wait for typing to pause and ignore responses from superseded credentials.
@@ -210,6 +210,12 @@ export function ProviderSettings({
       setBusy("");
     }
   }
+  if (saved?.read_only) return (
+    <section className="provider-form"><h3>AI provider</h3>
+      <p>{saved.configured ? "AI is connected." : "AI is not configured."} {saved.model}</p>
+      <p>API settings are managed in this project's Vercel Environment Variables and persist across deployments. Redeploy after changing them.</p>
+    </section>
+  );
   return (
     <form
       className="provider-form"

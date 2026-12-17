@@ -6,7 +6,6 @@ import hmac
 import hashlib
 import json
 import os
-import sqlite3
 import uuid
 
 from dotenv import load_dotenv
@@ -16,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 load_dotenv()
-from . import ai, provider, learning_progress
+from . import ai, provider, learning_progress, database, hosting
 from .lessons import LESSONS, find_lesson, get_lesson
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,21 +32,17 @@ def uid():
 
 
 def connect():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(DB_PATH, timeout=15)
-    db.execute("PRAGMA journal_mode=WAL")
-    return db
+    return database.connect(DB_PATH)
 
 
 def init_db(seed=True):
     with connect() as db:
+        database.lock_schema(db)
         db.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0)")
         db.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS activity (session_id TEXT PRIMARY KEY, seconds INTEGER NOT NULL DEFAULT 0)")
         learning_progress.init(db)
-        first_run = not db.execute("SELECT 1 FROM metadata WHERE key='initialised'").fetchone()
-        if first_run:
-            db.execute("INSERT INTO metadata VALUES ('initialised', 'true')")
+        first_run = db.execute("INSERT INTO metadata VALUES ('initialised', 'true') ON CONFLICT(key) DO NOTHING").rowcount == 1
     if first_run and seed:
         for key in LESSONS:
             create_session(get_lesson(key), key, sample=True)
@@ -118,7 +113,7 @@ def create_session(lesson, key=None, sample=False, integration=None, initial_pro
     with connect() as db:
         # Concurrent launch retries return the same session without orphaning one.
         if integration and integration.get("connection_id"):
-            db.execute("BEGIN IMMEDIATE")
+            database.lock_launch(db, integration["connection_id"])
             row = db.execute("SELECT session_id FROM connected_sessions WHERE connection_id=? AND context_hash=?", (integration["connection_id"], integration["context_hash"])).fetchone()
             if row:
                 return load(row[0])
@@ -169,11 +164,13 @@ def learning_only(s):
 
 @asynccontextmanager
 async def lifespan(app):
+    hosting.validate()
     init_db()
     yield
 
 
 app = FastAPI(title="Morrow Tutor", version="0.1.0", lifespan=lifespan)
+app.middleware("http")(hosting.protect)
 
 
 class NewSession(BaseModel):
@@ -296,7 +293,7 @@ def heartbeat(sid: str, body: Heartbeat):
     # Keep activity separate so a heartbeat cannot invalidate a slow AI request
     # or be overwritten by a note/chat update that began earlier.
     with connect() as db:
-        db.execute("INSERT INTO activity (session_id, seconds) VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET seconds=seconds+?", (sid, s["studied_seconds"] + body.seconds, body.seconds))
+        db.execute("INSERT INTO activity (session_id, seconds) VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET seconds=activity.seconds+?", (sid, s["studied_seconds"] + body.seconds, body.seconds))
         seconds = db.execute("SELECT seconds FROM activity WHERE session_id=?", (sid,)).fetchone()[0]
     return {"studied_seconds": seconds}
 

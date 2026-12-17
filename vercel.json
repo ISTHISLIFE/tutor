@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "functions": {
+    "app.py": {
+      "maxDuration": 300,
+      "excludeFiles": "{data/**,node_modules/**,server/tests/**,.pytest_cache/**,.env,.env.*,*.tsbuildinfo}"
+    }
+  },
+  "headers": [{"source":"/assets/(.*)","headers":[{"key":"X-Content-Type-Options","value":"nosniff"}]}]
+}
