@@ -96,6 +96,14 @@ export type ProviderConfig = {
   source: string;
 };
 
+let accountId: string | null = null;
+let refreshPromise: Promise<boolean> | null = null;
+export function setAccountId(id: string | null) { accountId = id; }
+async function refreshAccount() {
+  const response = await fetch("/api/auth/session", {method:"POST", headers: {"Content-Type":"application/json", ...(accountId ? {"X-Tutor-Account":accountId} : {})}});
+  return response.ok;
+}
+
 export async function api<T>(
   path: string,
   method = "GET",
@@ -107,13 +115,20 @@ export async function api<T>(
     response = await fetch(`/api${path}`, {
       method,
       signal,
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(accountId ? {"X-Tutor-Account":accountId} : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   } catch {
     throw new Error(
       "Cannot reach the server. Check that it is running and try again.",
     );
+  }
+  if (response.status === 401 && !path.startsWith("/auth/change")) {
+    if (!refreshPromise) refreshPromise = refreshAccount().finally(() => { refreshPromise = null; });
+    if (await refreshPromise) {
+      response = await fetch(`/api${path}`, {method, signal, headers: {"Content-Type":"application/json", ...(accountId ? {"X-Tutor-Account":accountId} : {})}, ...(body === undefined ? {} : {body:JSON.stringify(body)})});
+    }
+    if (response.status === 401 && accountId) window.dispatchEvent(new Event("tutor-sign-in-required"));
   }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));

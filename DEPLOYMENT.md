@@ -65,3 +65,7 @@ CI also runs real Postgres persistence, revision-conflict, activity, rating and 
 After deploying, verify: signed-out access to `/api/sessions` is 401; the pilot login succeeds; a lesson and rating remain after a redeploy; the provider key never appears in responses; and an unchanged roadmap task resumes its saved lesson. Test each site independently before enabling the bridge. Function duration is configured to 300 seconds; model generation still has its own 120-second timeout and does not stream.
 
 Official references: [FastAPI on Vercel](https://vercel.com/docs/frameworks/backend/fastapi), [Python runtime](https://vercel.com/docs/functions/runtimes/python), [function duration](https://vercel.com/docs/functions/configuring-functions/duration).
+
+## Personal accounts
+
+See [ACCOUNT_SETUP.md](ACCOUNT_SETUP.md) for Google, GitHub, email confirmation, and per-user database setup. Personal accounts replace the shared tutor Basic-auth pilot when `TUTOR_AUTH=supabase`.

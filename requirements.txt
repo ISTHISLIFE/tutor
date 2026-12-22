@@ -4,3 +4,5 @@ httpx>=0.28,<1
 python-dotenv>=1,<2
 pytest>=8,<10
 psycopg[binary]>=3.2,<4
+
+supabase-auth>=2.31,<3

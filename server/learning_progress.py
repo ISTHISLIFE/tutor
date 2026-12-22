@@ -1,5 +1,6 @@
 """Versioned self-ratings shared by connected sessions, separate from assessments."""
 from typing import Literal
+from . import accounts
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -17,8 +18,12 @@ def init(db):
     db.execute("CREATE TABLE IF NOT EXISTS connected_sessions (connection_id TEXT NOT NULL, context_hash TEXT NOT NULL, session_id TEXT NOT NULL, PRIMARY KEY(connection_id, context_hash))")
 
 
+def owned(identity):
+    return accounts.owner.get() + ":" + identity if accounts.enabled() else identity
+
+
 def key(session):
-    return (session.get("integration") or {}).get("connection_id") or "session:" + session["id"]
+    return owned((session.get("integration") or {}).get("connection_id") or "session:" + session["id"])
 
 
 def read(db, identity, initial="not_learnt"):

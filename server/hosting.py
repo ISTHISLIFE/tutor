@@ -5,7 +5,10 @@ import hmac
 import os
 from urllib.parse import urlsplit
 
+from fastapi import HTTPException
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+from . import accounts
 
 
 def ancestors():
@@ -23,7 +26,9 @@ def validate():
         from . import database
         if not database.url():
             raise RuntimeError("Set TUTOR_DATABASE_URL or DATABASE_URL before deploying the tutor.")
-        if len(os.getenv("TUTOR_PILOT_PASSWORD", "")) < 24:
+        if accounts.enabled():
+            accounts.validate()
+        elif len(os.getenv("TUTOR_PILOT_PASSWORD", "")) < 24:
             raise RuntimeError("Set TUTOR_PILOT_PASSWORD to a random secret of at least 24 characters.")
         if not os.getenv("TUTOR_API_KEY") and os.getenv("TUTOR_LOCAL_PROVIDER") == "true":
             raise RuntimeError("A local model endpoint cannot be used in the hosted pilot.")
@@ -48,13 +53,31 @@ async def protect(request, call_next):
     integration = request.url.path.startswith("/api/integration/")
     token = os.getenv("TUTOR_INTEGRATION_TOKEN", "")
     bridge = integration and bool(token) and hmac.compare_digest(request.headers.get("authorization", "").encode(), ("Bearer " + token).encode())
-    if not bridge and not pilot_authenticated(request):
-        response = JSONResponse({"detail": "Private tutor pilot: sign in with your pilot credentials."}, status_code=401,
-                                headers={"WWW-Authenticate": 'Basic realm="Tutor private pilot", charset="UTF-8"'})
-    elif request.method not in ("GET", "HEAD", "OPTIONS") and not bridge and request.headers.get("sec-fetch-site") == "cross-site":
-        response = JSONResponse({"detail": "Cross-site changes are not allowed."}, status_code=403)
-    else:
-        response = await call_next(request)
+    context = None
+    try:
+        public = request.url.path == "/" or request.url.path.startswith("/assets/") or request.url.path == "/favicon.svg" or request.url.path.startswith("/api/auth/")
+        if accounts.enabled():
+            if request.method not in ("GET", "HEAD", "OPTIONS") and not bridge:
+                accounts.same_origin(request)
+            if bridge and not request.url.path.startswith(("/api/integration/provider", "/api/integration/completion")):
+                user = await run_in_threadpool(accounts.verified, request.headers.get("x-tutor-user-token", ""))
+                context = accounts.owner.set(user.id)
+            elif not public and not bridge:
+                user = await run_in_threadpool(accounts.identify, request)
+                context = accounts.owner.set(user.id)
+            response = await call_next(request)
+        elif not bridge and not pilot_authenticated(request):
+            response = JSONResponse({"detail": "Private tutor pilot: sign in with your pilot credentials."}, status_code=401,
+                                    headers={"WWW-Authenticate": 'Basic realm="Tutor private pilot", charset="UTF-8"'})
+        elif request.method not in ("GET", "HEAD", "OPTIONS") and not bridge and request.headers.get("sec-fetch-site") == "cross-site":
+            response = JSONResponse({"detail": "Cross-site changes are not allowed."}, status_code=403)
+        else:
+            response = await call_next(request)
+    except HTTPException as error:
+        response = JSONResponse({"detail": error.detail}, status_code=error.status_code)
+    finally:
+        if context is not None:
+            accounts.owner.reset(context)
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"

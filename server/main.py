@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 load_dotenv()
-from . import ai, provider, learning_progress, database, hosting
+from . import ai, provider, learning_progress, database, hosting, accounts
 from .lessons import LESSONS, find_lesson, get_lesson
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,15 +42,28 @@ def init_db(seed=True):
         db.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS activity (session_id TEXT PRIMARY KEY, seconds INTEGER NOT NULL DEFAULT 0)")
         learning_progress.init(db)
+        if isinstance(db, database.PostgresConnection):
+            db.execute("ALTER TABLE sessions ADD COLUMN IF NOT EXISTS owner_id TEXT NOT NULL DEFAULT 'legacy'")
+        elif "owner_id" not in [row[1] for row in db.execute("PRAGMA table_info(sessions)").fetchall()]:
+            db.execute("ALTER TABLE sessions ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'legacy'")
+        db.execute("CREATE INDEX IF NOT EXISTS sessions_owner ON sessions(owner_id)")
+        legacy_owner = os.getenv("TUTOR_LEGACY_OWNER_ID") if accounts.enabled() else "local"
+        if legacy_owner:
+            for sid, data in db.execute("SELECT id,data FROM sessions WHERE owner_id='legacy'").fetchall():
+                session = json.loads(data)
+                if accounts.enabled():
+                    old_key = (session.get("integration") or {}).get("connection_id") or "session:" + sid
+                    db.execute("INSERT INTO learning_progress (id,value,revision) SELECT ?,value,revision FROM learning_progress WHERE id=? ON CONFLICT(id) DO NOTHING", (legacy_owner + ":" + old_key, old_key))
+                db.execute("UPDATE sessions SET owner_id=? WHERE id=? AND owner_id='legacy'", (legacy_owner, sid))
         first_run = db.execute("INSERT INTO metadata VALUES ('initialised', 'true') ON CONFLICT(key) DO NOTHING").rowcount == 1
-    if first_run and seed:
+    if first_run and seed and not accounts.enabled():
         for key in LESSONS:
             create_session(get_lesson(key), key, sample=True)
 
 
 def load(sid):
     with connect() as db:
-        row = db.execute("SELECT data, revision, seconds FROM sessions LEFT JOIN activity ON activity.session_id=sessions.id WHERE id=?", (sid,)).fetchone()
+        row = db.execute("SELECT data, revision, seconds FROM sessions LEFT JOIN activity ON activity.session_id=sessions.id WHERE id=? AND owner_id=?", (sid, accounts.owner.get())).fetchone()
     if not row:
         raise HTTPException(404, "This learning session could not be found.")
     session = json.loads(row[0])
@@ -64,7 +77,7 @@ def save(session):
     document = {k: v for k, v in session.items() if k != "_revision"}
     document["updated_at"] = now()
     with connect() as db:
-        changed = db.execute("UPDATE sessions SET data=?, revision=revision+1 WHERE id=? AND revision=?", (json.dumps(document), session["id"], revision)).rowcount
+        changed = db.execute("UPDATE sessions SET data=?, revision=revision+1 WHERE id=? AND revision=? AND owner_id=?", (json.dumps(document), session["id"], revision, accounts.owner.get())).rowcount
     if not changed:
         raise HTTPException(409, "This session changed in another window. Refresh and try again.")
     session.update(document, _revision=revision + 1)
@@ -117,7 +130,7 @@ def create_session(lesson, key=None, sample=False, integration=None, initial_pro
             row = db.execute("SELECT session_id FROM connected_sessions WHERE connection_id=? AND context_hash=?", (integration["connection_id"], integration["context_hash"])).fetchone()
             if row:
                 return load(row[0])
-        db.execute("INSERT INTO sessions (id, data) VALUES (?,?)", (session["id"], json.dumps(session)))
+        db.execute("INSERT INTO sessions (id, data, owner_id) VALUES (?,?,?)", (session["id"], json.dumps(session), accounts.owner.get()))
         if integration and integration.get("connection_id"):
             db.execute("INSERT INTO connected_sessions VALUES (?,?,?)", (integration["connection_id"], integration["context_hash"], session["id"]))
         learning_progress.read(db, learning_progress.key(session), initial_progress)
@@ -171,6 +184,7 @@ async def lifespan(app):
 
 app = FastAPI(title="Morrow Tutor", version="0.1.0", lifespan=lifespan)
 app.middleware("http")(hosting.protect)
+app.include_router(accounts.router)
 
 
 class NewSession(BaseModel):
@@ -218,12 +232,16 @@ def update_provider_settings(body: provider.ProviderSettings):
 
 @app.post("/api/provider/models")
 def available_provider_models(body: provider.ProviderConnection | None = None):
+    if os.getenv("VERCEL") and body is not None:
+        raise HTTPException(403, "AI settings are managed by this deployment.")
     config = provider.resolve(body, require_model=False) if body is not None else provider.get_config()
     return provider.list_models(config)
 
 
 @app.post("/api/provider/test")
 def test_provider_connection(body: provider.ProviderSettings | None = None):
+    if os.getenv("VERCEL") and body is not None:
+        raise HTTPException(403, "AI settings are managed by this deployment.")
     config = provider.resolve(body) if body is not None else provider.get_config()
     result = ai.completion([{"role": "user", "content": 'Return a JSON object with "ready" set to true.'}], json_mode=True, provider_config=config)
     if not isinstance(result, dict):
@@ -234,7 +252,7 @@ def test_provider_connection(body: provider.ProviderSettings | None = None):
 @app.get("/api/sessions")
 def sessions():
     with connect() as db:
-        rows = db.execute("SELECT data, seconds FROM sessions LEFT JOIN activity ON activity.session_id=sessions.id").fetchall()
+        rows = db.execute("SELECT data, seconds FROM sessions LEFT JOIN activity ON activity.session_id=sessions.id WHERE owner_id=?", (accounts.owner.get(),)).fetchall()
     items = []
     for data, seconds in rows:
         s = json.loads(data)
@@ -538,18 +556,18 @@ def connected_response(s):
 def connected_progress(connection_id: str, authorization: str | None = Header(default=None)):
     require_integration(authorization)
     with connect() as db:
-        if not db.execute("SELECT 1 FROM learning_progress WHERE id=?", (connection_id,)).fetchone():
+        if not db.execute("SELECT 1 FROM connected_sessions JOIN sessions ON sessions.id=connected_sessions.session_id WHERE connection_id=? AND owner_id=?", (connection_id, accounts.owner.get())).fetchone():
             raise HTTPException(404, "No connected progress exists yet. Open this task in the tutor first.")
-        return {"contract_version": 1, "progress": learning_progress.read(db, connection_id)}
+        return {"contract_version": 1, "progress": learning_progress.read(db, learning_progress.owned(connection_id))}
 
 
 @app.put("/api/integration/progress/{connection_id}")
 def update_connected_progress(connection_id: str, body: learning_progress.ProgressEdit, authorization: str | None = Header(default=None)):
     require_integration(authorization)
     with connect() as db:
-        if not db.execute("SELECT 1 FROM learning_progress WHERE id=?", (connection_id,)).fetchone():
+        if not db.execute("SELECT 1 FROM connected_sessions JOIN sessions ON sessions.id=connected_sessions.session_id WHERE connection_id=? AND owner_id=?", (connection_id, accounts.owner.get())).fetchone():
             raise HTTPException(404, "No connected progress exists yet. Open this task in the tutor first.")
-        return {"contract_version": 1, "progress": learning_progress.edit(db, connection_id, body)}
+        return {"contract_version": 1, "progress": learning_progress.edit(db, learning_progress.owned(connection_id), body)}
 
 
 @app.get("/api/integration/sessions/{sid}/results")
