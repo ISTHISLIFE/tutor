@@ -1,6 +1,6 @@
 # Morrow · AI Tutor
 
-A standalone learning app built from the AI Tutor System outline. The workspace contains Practice, Tutor, and Notes panels, with only Home and Settings outside them. Home creates a topic; Settings contains saved topics, assessments, progress, exports, learning goals, layout controls, and provider preferences. The interface is built with React and TypeScript; FastAPI owns session state and stores it in SQLite.
+A standalone learning app built from the AI Tutor System outline. The workspace contains Practice, Tutor, and Notes panels, with only Home and Settings outside them. Home creates a topic; Settings contains saved topics, assessments, progress, exports, learning goals, layout controls, and provider preferences. The interface is built with React and TypeScript; FastAPI owns session state: SQLite for local development, hosted PostgreSQL with Supabase accounts for per-user cloud storage. See [ACCOUNT_SETUP.md](ACCOUNT_SETUP.md) for Google, GitHub and email sign-in.
 
 ## Run locally
 

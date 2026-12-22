@@ -1,6 +1,6 @@
 # Deploy the tutor as a separate Vercel project
 
-This deployment is a **private single-workspace pilot**. All people with the pilot login share the tutor's sessions and progress. It is not a public multi-user launch. The roadmap and tutor remain independent repositories and Vercel projects.
+Production uses **personal Supabase accounts** when `TUTOR_AUTH=supabase`. Lessons and ratings are stored per user in external PostgreSQL. Start with [ACCOUNT_SETUP.md](ACCOUNT_SETUP.md) for Google, GitHub and email configuration. The roadmap and tutor remain independent repositories and Vercel projects. Legacy shared-pilot settings below apply only when personal accounts are disabled.
 
 ## Project settings
 
@@ -12,8 +12,9 @@ This deployment is a **private single-workspace pilot**. All people with the pil
 | Variable | Value |
 | --- | --- |
 | `TUTOR_DATABASE_URL` | Hosted Postgres connection URL. `DATABASE_URL` is accepted as a fallback for Marketplace integrations. Required on Vercel; SQLite fallback is deliberately refused. |
-| `TUTOR_PILOT_USER` | Pilot login name; defaults to `pilot`. |
-| `TUTOR_PILOT_PASSWORD` | Random password of at least 24 characters. Required on Vercel. Store in Vercel secrets/environment settings and share privately with pilot users. |
+| `TUTOR_AUTH` | `supabase` for personal accounts. Configure the shared identity project as described in ACCOUNT_SETUP.md. |
+| `TUTOR_PILOT_USER` | Legacy shared-pilot login name; defaults to `pilot`. Ignored in personal account mode. |
+| `TUTOR_PILOT_PASSWORD` | Legacy shared-pilot password of at least 24 characters. Required on Vercel only when personal accounts are disabled. Store in Vercel secrets/environment settings and share privately with pilot users. |
 | `TUTOR_API_BASE` | Provider API root, e.g. `https://api.openai.com/v1` or `https://openrouter.ai/api/v1`. |
 | `TUTOR_API_KEY` | Server-side provider credential. Optional for sample lessons; required for custom topics and AI replies. |
 | `TUTOR_MODEL` | Exact provider model ID. |
