@@ -121,6 +121,18 @@ def test_origin_account_changes_and_pkce(setup):
     assert alice.get("/api/auth/session").json()["account"]["id"] == "alice"
 
 
+def test_development_login_maps_only_to_its_configured_account(setup, monkeypatch):
+    alice, _ = setup
+    monkeypatch.setenv("DEV_ACCOUNT_EMAIL", "alice@example.com")
+    monkeypatch.setenv("DEV_ACCOUNT_PASSWORD", "strong-managed-password")
+    response = alice.post("/api/auth/change", headers={"origin": ORIGIN}, json={"action": "sign-in", "email": "dev", "password": "wrong"})
+    assert response.status_code == 401
+    response = alice.post("/api/auth/change", headers={"origin": ORIGIN}, json={"action": "sign-in", "email": "dev", "password": "a"})
+    assert response.status_code == 200
+    assert response.json()["account"]["id"] == "alice"
+    assert "strong-managed-password" not in response.text
+
+
 def test_old_shared_data_is_not_given_to_new_users(tmp_path, monkeypatch):
     monkeypatch.delenv("TUTOR_AUTH", raising=False)
     monkeypatch.delenv("TUTOR_DATABASE_URL", raising=False)

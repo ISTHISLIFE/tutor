@@ -27,3 +27,7 @@ Each website has its own secure session cookie. Sign in with the same account on
 ## Verification
 
 Run `npm test`, `npm run check`, and `npm run build` in Atlas. Run `python -m pytest server/tests -q` and `npm run build` in Tutor. The account tests cover per-user lesson ownership, access to guessed session IDs, progress changes, sign-out/sign-in persistence, CSRF checks, account changes between tabs, PKCE callbacks, and owner-authenticated bridge requests. Verify an actual Google redirect after entering the Google credentials; local provider mocks cannot verify Google consent configuration.
+
+## Shared development account
+
+The optional username `dev` / password `a` signs into a dedicated shared sandbox on both websites. Configure `DEV_ACCOUNT_EMAIL` and `DEV_ACCOUNT_PASSWORD` on both servers with the email and strong managed password of that separate Supabase account. The short development password is translated only on the server; normal account password rules remain in effect. Without these environment variables, the hosted development login is disabled. Everyone using this login shares the sandbox's roadmap and tutor progress.

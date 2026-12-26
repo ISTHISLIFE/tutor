@@ -189,6 +189,10 @@ def change_sync(request, body):
                 cookie(response, "next", body["session"], 600)
             return response
         email, password = body.get("email", ""), body.get("password", "")
+        if action == "sign-in" and email == "dev" and os.getenv("DEV_ACCOUNT_EMAIL") and os.getenv("DEV_ACCOUNT_PASSWORD"):
+            if password != "a":
+                raise HTTPException(401, "Check your sign-in details.")
+            email, password = os.environ["DEV_ACCOUNT_EMAIL"], os.environ["DEV_ACCOUNT_PASSWORD"]
         if action not in ("sign-in", "sign-up") or not isinstance(email, str) or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email) or len(email) > 254 or not isinstance(password, str) or not (8 if action == "sign-up" else 1) <= len(password) <= 256:
             raise HTTPException(400, "Enter an email address and a valid password (at least 8 characters for registration).")
         storage = VerifierStorage() if action == "sign-up" else None

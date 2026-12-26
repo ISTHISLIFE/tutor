@@ -51,7 +51,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
     <div className="setting-actions">{["google", "github"].map(provider => <button className="secondary" key={provider} disabled={busy || !config.providers.includes(provider)} onClick={() => change({ action: "oauth", provider, session: new URLSearchParams(location.search).get("session") || "" })}>Continue with {provider === "google" ? "Google" : "GitHub"}</button>)}</div>
     {config.providers.length < 2 && <p className="muted">Social sign-in is available once configured by the site owner. You can use email below.</p>}
     <form onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget); const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") || "sign-in"; change({ action, email: String(data.get("email")).trim(), password: String(data.get("password")) }); }}>
-      <label>Email<input type="email" name="email" required maxLength={254} autoComplete="email" /></label>
+      <label>Email or username<input type="text" name="email" required maxLength={254} autoComplete="username" /></label>
       <label>Password<input type="password" name="password" required maxLength={256} autoComplete="current-password" /></label>
       <div className="setting-actions"><button className="primary" value="sign-in" disabled={busy}>Sign in</button><button className="secondary" value="sign-up" disabled={busy}>Create account</button></div>
     </form><p role="status">{busy ? "Please wait…" : message}</p>
